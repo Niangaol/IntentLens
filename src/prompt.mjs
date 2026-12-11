@@ -1,19 +1,7 @@
 import { eventLine, domainLabel, kindLabel, sampleForPrompt } from './events.mjs';
+import { formatClock, localDateKey } from './lib/time.mjs';
 
-export function formatClock(stamp, timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone) {
-  return new Intl.DateTimeFormat('zh-CN', {
-    timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', hour12: false,
-  }).format(new Date(stamp));
-}
-
-export function localDateKey(stamp, timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone) {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
-  }).formatToParts(new Date(stamp));
-  const pick = (type) => parts.find((part) => part.type === type)?.value ?? '';
-  return `${pick('year')}-${pick('month')}-${pick('day')}`;
-}
+export { formatClock, localDateKey };
 
 export function buildFeatureSummary(events) {
   const byKind = new Map();
@@ -43,7 +31,7 @@ export function buildFeatureSummary(events) {
 const OUTPUT_SHAPE = `{"candidates":[{"intent":"ledger.capture_plan","confidence":0.72,"rationale":"三分钟内两次打开账本并改了支出","evidence":["evt_xxx","evt_yyy"],"suggestedAction":{"type":"navigate","label":"去记账","target":"ledger"}}]}`;
 
 export function buildPrompt({
-  window, events, taxonomy, timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone, now = Date.now(), maxEvents = 60,
+  window, events, taxonomy, timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone, now = Date.now(), maxEvents = 60, feedbackHints = [],
 }) {
   const sampled = sampleForPrompt(events, maxEvents);
   const features = buildFeatureSummary(sampled);
@@ -78,6 +66,18 @@ export function buildPrompt({
     features.topTargets.length ? `高频对象：${features.topTargets.map((item) => `${item.target}×${item.count}`).join('、')}。` : '',
   ].filter(Boolean).join('\n');
 
+  const feedbackLines = Array.isArray(feedbackHints) && feedbackHints.length
+    ? [
+        '近期用户反馈参考（校准置信度与取舍，不要照抄）：',
+        ...feedbackHints.slice(0, 6).map((item) => {
+          const tag = item.feedback === 'useful' ? '有用' : '误判';
+          const reason = item.rationale ? `：${String(item.rationale).slice(0, 36)}` : '';
+          return `- [${tag}] ${item.label || item.intent} (${item.intent})${reason}`;
+        }),
+        '',
+      ]
+    : [];
+
   const user = [
     `当前时间：${formatClock(now, timeZone)}（${timeZone}）`,
     `分析窗口：${formatClock(window.fromAt, timeZone)} 至 ${formatClock(window.toAt, timeZone)}`,
@@ -85,6 +85,7 @@ export function buildPrompt({
     '',
     featureText,
     '',
+    ...feedbackLines,
     `事件（${sampled.length}${events.length > sampled.length ? `/${events.length}` : ''} 条，每行以事件 id 开头）：`,
     eventText,
     '',

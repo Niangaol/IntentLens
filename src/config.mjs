@@ -74,6 +74,9 @@ export const DEFAULT_ADAPTERS = {
 
 export const DEFAULT_CORS = { allowLocalhost: true, origins: [] };
 
+export const DEFAULT_WEBHOOKS = [];
+export const WEBHOOK_EVENTS = ['candidate.created', 'candidate.accepted', 'analysis.failed'];
+
 const PATTERN_NAMES = ['phone', 'id', 'card', 'email'];
 const JSON_MODE_VALUES = ['auto', 'on', 'off'];
 
@@ -97,6 +100,7 @@ export function defaultConfig() {
     taxonomy: structuredClone(TAXONOMY_SEED),
     adapters: structuredClone(DEFAULT_ADAPTERS),
     cors: structuredClone(DEFAULT_CORS),
+    webhooks: structuredClone(DEFAULT_WEBHOOKS),
   };
 }
 
@@ -267,6 +271,59 @@ export function normalizeCors(value, current = DEFAULT_CORS) {
   };
 }
 
+export function normalizeWebhooks(value, current = DEFAULT_WEBHOOKS, { strict = false } = {}) {
+  if (!Array.isArray(value)) return structuredClone(Array.isArray(current) ? current : []);
+  const currentById = new Map((Array.isArray(current) ? current : []).map((item) => [item.id, item]));
+  const seen = new Set();
+  const result = [];
+  for (let index = 0; index < Math.min(12, value.length); index += 1) {
+    const item = value[index];
+    if (!isPlainObject(item)) continue;
+    const rawId = cleanString(item.id, 60, '') || `hook_${index + 1}`;
+    const id = /^[A-Za-z0-9_.-]{1,60}$/.test(rawId) ? rawId : `hook_${index + 1}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+
+    const rawUrl = cleanString(item.url, 500, '');
+    let validUrl = '';
+    try {
+      const parsed = new URL(rawUrl);
+      if (['http:', 'https:'].includes(parsed.protocol) && !parsed.username && !parsed.password) {
+        validUrl = rawUrl;
+      }
+    } catch {
+      /* invalid */
+    }
+    if (!validUrl) {
+      if (strict) throw new Error(`Webhook ${id} 的地址必须是合法的 http:// 或 https:// 地址。`);
+      continue;
+    }
+
+    const events = Array.isArray(item.events)
+      ? [...new Set(item.events.filter((ev) => WEBHOOK_EVENTS.includes(ev)))]
+      : ['candidate.accepted'];
+    const intents = Array.isArray(item.intents)
+      ? [...new Set(item.intents.filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim().slice(0, 60)))].slice(0, 30)
+      : [];
+    const prev = currentById.get(id);
+    const incomingSecret = typeof item.secret === 'string' ? item.secret.trim().slice(0, 200) : '';
+    const secret = incomingSecret || (prev?.secret ?? '');
+
+    result.push({
+      id,
+      name: cleanString(item.name, 60, id) || id,
+      enabled: item.enabled === true,
+      url: validUrl,
+      events: events.length ? events : ['candidate.accepted'],
+      intents,
+      minConfidence: clampNumber(item.minConfidence, 0, 1, 0.6),
+      secret,
+      timeoutMs: clampInt(item.timeoutMs, 1000, 30000, 5000),
+    });
+  }
+  return result;
+}
+
 export function normalizeConfig(raw, base = defaultConfig(), root = process.cwd()) {
   const source = isPlainObject(raw) ? raw : {};
   const merged = { ...base, ...source };
@@ -285,6 +342,7 @@ export function normalizeConfig(raw, base = defaultConfig(), root = process.cwd(
     taxonomy: normalizeTaxonomy(source.taxonomy, base.taxonomy),
     adapters: normalizeAdapters(source.adapters, base.adapters),
     cors: normalizeCors(source.cors, base.cors),
+    webhooks: normalizeWebhooks(source.webhooks, base.webhooks),
   };
   if (!path.isAbsolute(config.dataDir)) config.dataDir = path.resolve(root, config.dataDir);
   else config.dataDir = path.normalize(config.dataDir);
@@ -353,11 +411,16 @@ export function publicConfig(config, runtime = {}) {
     taxonomy: config.taxonomy,
     adapters: config.adapters,
     cors: config.cors,
+    webhooks: (config.webhooks || []).map((hook) => ({
+      ...hook,
+      secret: hook.secret ? `${hook.secret.slice(0, 2)}${'•'.repeat(6)}${hook.secret.slice(-2)}` : '',
+      hasSecret: Boolean(hook.secret),
+    })),
     runtime,
   };
 }
 
-const PATCHABLE = new Set(['model', 'rules', 'privacy', 'taxonomy', 'pricing', 'retentionDays', 'adapters', 'cors']);
+const PATCHABLE = new Set(['model', 'rules', 'privacy', 'taxonomy', 'pricing', 'retentionDays', 'adapters', 'cors', 'webhooks']);
 
 export function applyPatches(config, patch) {
   if (!isPlainObject(patch)) throw new Error('配置更新需要是一个对象。');
@@ -378,5 +441,6 @@ export function applyPatches(config, patch) {
   if ('retentionDays' in patch) next.retentionDays = clampInt(patch.retentionDays, 1, 3650, config.retentionDays);
   if ('adapters' in patch) next.adapters = normalizeAdapters(patch.adapters, config.adapters);
   if ('cors' in patch) next.cors = normalizeCors(patch.cors, config.cors);
+  if ('webhooks' in patch) next.webhooks = normalizeWebhooks(patch.webhooks, config.webhooks, { strict: true });
   return next;
 }

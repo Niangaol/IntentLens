@@ -1,4 +1,7 @@
 import crypto from 'node:crypto';
+import { localClock, clockToMinutes } from './lib/time.mjs';
+
+export { localClock };
 
 export const NOISE_KINDS = new Set([
   'ui.route.enter', 'ui.session.start', 'ui.session.end', 'engine.baseline', 'engine.warning',
@@ -6,29 +9,6 @@ export const NOISE_KINDS = new Set([
 
 export function isInformative(event) {
   return !NOISE_KINDS.has(event.kind);
-}
-
-export function localClock(now = Date.now(), timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone) {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', hour12: false,
-  }).formatToParts(new Date(now));
-  const pick = (type) => parts.find((part) => part.type === type)?.value ?? '00';
-  const hour = Number(pick('hour')) % 24;
-  const minute = Number(pick('minute'));
-  return {
-    date: `${pick('year')}-${pick('month')}-${pick('day')}`,
-    hour,
-    minute,
-    minutes: hour * 60 + minute,
-    hhmm: `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`,
-  };
-}
-
-function clockToMinutes(text, fallback) {
-  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(text ?? ''));
-  if (!match) return fallback;
-  return Number(match[1]) * 60 + Number(match[2]);
 }
 
 export function sequenceHits(events) {
@@ -160,10 +140,44 @@ export function windowSignature(events) {
   return crypto.createHash('sha1').update(kinds).digest('hex').slice(0, 12);
 }
 
+export function diagnoseGate({
+  events, now = Date.now(), rules, state = {},
+  timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone,
+}) {
+  const features = computeFeatures(events);
+  const trigger = detectTrigger({ events, now, rules, state, timeZone });
+  const calls = (Array.isArray(state.calls) ? state.calls : []).filter((at) => now - at < 3600 * 1000);
+  const cooldownRemainingMs = state.lastAnalysisAt
+    ? Math.max(0, rules.minGapMinutes * 60 * 1000 - (now - state.lastAnalysisAt))
+    : 0;
+  const bypassGap = Boolean(trigger && (trigger.trigger === 'daily' || trigger.trigger === 'morning'));
+
+  let blockedBy = null;
+  if (!events.length) blockedBy = 'no_events';
+  else if (!trigger) blockedBy = 'no_trigger';
+  else if (calls.length >= rules.maxPerHour) blockedBy = 'hourly_limit';
+  else if (!bypassGap && cooldownRemainingMs > 0) blockedBy = 'cooldown';
+
+  return {
+    eventsCount: events.length,
+    informativeCount: features.informative,
+    noiseCount: events.length - features.informative,
+    callsLastHour: calls.length,
+    maxPerHour: rules.maxPerHour,
+    cooldownRemainingMs,
+    trigger,
+    wouldTrigger: Boolean(trigger && !blockedBy),
+    blockedBy,
+    lastAnalysisAt: state.lastAnalysisAt ?? null,
+    lastWindowTo: state.lastWindowTo ?? null,
+  };
+}
+
 export function createScheduler({
-  store, getConfig, analyzer, logger = console, now = Date.now, tickMs = 30000, timeZone,
+  store, getConfig, analyzer, logger = console, now = Date.now, tickMs = 30000, timeZone, bus = null,
 }) {
   let timer = null;
+  let nudgeTimer = null;
   let running = false;
   const zone = timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
 
@@ -233,6 +247,7 @@ export function createScheduler({
         createdAt: stamp,
       };
       store.insertWindow(window);
+      bus?.emit('window:created', { windowId: window.id, trigger: trigger.trigger, eventCount: window.eventCount });
 
       state.lastWindowTo = stamp;
       state.lastAnalysisAt = stamp;
@@ -254,8 +269,41 @@ export function createScheduler({
     }
   }
 
+  function diagnose() {
+    const config = getConfig();
+    const stamp = now();
+    const state = readState();
+    const since = state.lastWindowTo ?? stamp - 30 * 60 * 1000;
+    const events = store.listEvents({ since, until: stamp, limit: 1000, order: 'asc' });
+    return {
+      modelEnabled: Boolean(config.model.enabled),
+      ...diagnoseGate({ events, now: stamp, rules: config.rules, state, timeZone: zone }),
+    };
+  }
+
+  function nudge(acceptedEvents = []) {
+    if (!timer || running || nudgeTimer) return;
+    const config = getConfig();
+    if (!config.model.enabled) return;
+    const highSignal = acceptedEvents.some((event) => (
+      event.kind === 'ui.form.abandon' ||
+      event.kind === 'ui.error' ||
+      event.kind === 'data.create' ||
+      event.kind === 'data.update' ||
+      event.kind === 'system.payment'
+    ));
+    if (!highSignal && acceptedEvents.length < 3) return;
+    nudgeTimer = setTimeout(() => {
+      nudgeTimer = null;
+      tick().catch((error) => logger.warn?.(`实时调度失败：${error.message}`));
+    }, 1500);
+    nudgeTimer.unref?.();
+  }
+
   return {
     tick,
+    diagnose,
+    nudge,
     start() {
       if (timer) return;
       timer = setInterval(() => { tick().catch((error) => logger.warn?.(`调度失败：${error.message}`)); }, tickMs);
@@ -264,6 +312,8 @@ export function createScheduler({
     stop() {
       if (timer) clearInterval(timer);
       timer = null;
+      if (nudgeTimer) clearTimeout(nudgeTimer);
+      nudgeTimer = null;
     },
     status() {
       return { running: Boolean(timer), tickMs, state: readState() };

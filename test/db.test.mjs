@@ -165,12 +165,61 @@ test('统计能按时间窗汇总事件与调用', () => {
   store.insertEvents([event('evt_1'), event('evt_2', { kind: 'ui.click', source: 'ui', domain: null })]);
   store.saveAnalysis({
     id: 'ana_1', windowId: null, model: 'demo', status: 'ok',
-    latencyMs: 10, promptChars: 100, candidatesCount: 0, raw: '', error: null, createdAt: NOW,
+    latencyMs: 10, promptChars: 100, promptTokens: 80, completionTokens: 20,
+    dropped: [{ intent: 'idle', reason: '无行动价值' }],
+    candidatesCount: 0, raw: '', error: null, createdAt: NOW,
   });
   const stats = store.stats();
   assert.equal(stats.totals.events, 2);
   assert.equal(stats.analyses24h, 1);
+  assert.equal(stats.promptTokens24h, 80);
+  assert.equal(stats.completionTokens24h, 20);
   assert.equal(stats.totals.windows, 0);
   assert.ok(stats.byKind.some((item) => item.kind === 'data.create'));
+  assert.equal(store.listAnalyses()[0].dropped.length, 1);
   db.close();
+});
+
+test('旧版 analyses 表可自动迁移且反馈统计与窗口联查正常', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { tempDir } = await import('./helpers.mjs');
+  const dir = tempDir('db-migrate');
+  const dbFile = path.join(dir, 'legacy.db');
+  const legacy = new DatabaseSync(dbFile);
+  legacy.exec(`CREATE TABLE analyses (
+    id TEXT PRIMARY KEY, window_id TEXT, model TEXT NOT NULL DEFAULT '', status TEXT NOT NULL,
+    latency_ms INTEGER NOT NULL DEFAULT 0, prompt_chars INTEGER NOT NULL DEFAULT 0,
+    candidates_count INTEGER NOT NULL DEFAULT 0, raw TEXT NOT NULL DEFAULT '', error TEXT, created_at INTEGER NOT NULL
+  )`);
+  legacy.close();
+
+  const db = openDatabase(dbFile);
+  const store = createStore(db, { now: () => NOW });
+  store.insertWindow({
+    id: 'win_m', app: null, fromAt: NOW - 1000, toAt: NOW,
+    eventCount: 2, trigger: 'burst', status: 'analyzed', createdAt: NOW,
+  });
+  store.saveAnalysis({
+    id: 'ana_m', windowId: 'win_m', model: 'demo', status: 'ok',
+    latencyMs: 12, promptChars: 200, promptTokens: 90, completionTokens: 30,
+    dropped: [{ intent: 'bad', reason: 'test' }], candidatesCount: 1, raw: '{}', error: null, createdAt: NOW,
+  });
+  const wins = store.listWindowsWithAnalyses();
+  assert.equal(wins[0].latestAnalysis.promptTokens, 90);
+  assert.equal(wins[0].latestAnalysis.dropped[0].intent, 'bad');
+
+  store.insertCandidate({
+    id: 'cand_u', analysisId: 'ana_m', windowId: 'win_m', intent: 'ledger.capture_plan',
+    label: '想补记账', rawConfidence: 0.8, confidence: 0.8, rationale: '测试理由',
+    evidence: ['evt_1'], suggestedAction: {}, fingerprint: 'fp1', status: 'accepted',
+    feedback: 'useful', createdAt: NOW, updatedAt: NOW, expiresAt: NOW + 1000,
+  });
+  const fb = store.feedbackStats();
+  assert.equal(fb.useful, 1);
+  assert.equal(fb.precisionRate, 1);
+  assert.equal(store.recentFeedback().length, 1);
+  db.close();
+  fs.rmSync(dir, { recursive: true, force: true });
 });

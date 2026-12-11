@@ -1,54 +1,7 @@
 import crypto from 'node:crypto';
+import { KINDS, SOURCES, DOMAIN_LABELS, kindLabel, domainLabel } from './lib/meta.mjs';
 
-export const KINDS = [
-  'ui.session.start', 'ui.session.end', 'ui.route.enter', 'ui.click', 'ui.input',
-  'ui.form.submit', 'ui.form.abandon', 'ui.search', 'ui.error',
-  'data.create', 'data.update', 'data.delete',
-  'system.payment', 'system.notification', 'system.calendar', 'system.app', 'system.usage',
-  'agent.call',
-  'engine.baseline', 'engine.warning',
-];
-
-export const SOURCES = ['ui', 'data', 'system', 'agent', 'engine'];
-
-export const DOMAIN_LABELS = {
-  ledger: '账本',
-  schedule: '日程',
-  focus: '专注',
-  trip: '旅记',
-  countdown: '倒计时',
-  course: '课程',
-  workplace: '兼职单位',
-  service: '校园服务',
-  assistant: '助手',
-  system: '系统',
-  app: '应用',
-  auth: '账户',
-  settings: '设置',
-  device: '电脑',
-};
-
-const KIND_LABELS = {
-  'ui.session.start': '打开应用',
-  'ui.session.end': '离开应用',
-  'ui.route.enter': '进入页面',
-  'ui.click': '点击',
-  'ui.input': '输入',
-  'ui.form.submit': '提交表单',
-  'ui.form.abandon': '放弃填写',
-  'ui.search': '搜索',
-  'ui.error': '遇到报错',
-  'data.create': '新增数据',
-  'data.update': '修改数据',
-  'data.delete': '删除数据',
-  'system.payment': '付款通知',
-  'system.notification': '系统通知',
-  'system.calendar': '日历同步',
-  'system.app': '应用切换',
-  'agent.call': '助手调用',
-  'engine.baseline': '建立基线',
-  'engine.warning': '引擎告警',
-};
+export { KINDS, SOURCES, DOMAIN_LABELS, kindLabel, domainLabel };
 
 const PREVIEW_KEYS = [
   'title', 'name', 'summary', 'task', 'category', 'type', 'direction',
@@ -65,14 +18,6 @@ const DOMAIN_RE = /^[a-z][a-z0-9_-]{0,39}$/;
 
 export function makeEventId(now = Date.now()) {
   return `evt_${now.toString(36)}_${crypto.randomBytes(5).toString('hex')}`;
-}
-
-export function kindLabel(kind) {
-  return KIND_LABELS[kind] ?? kind;
-}
-
-export function domainLabel(domain) {
-  return DOMAIN_LABELS[domain] ?? (domain || '通用');
 }
 
 function inferSource(kind) {

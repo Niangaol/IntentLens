@@ -29,6 +29,8 @@
     "test": "node --test",
     "test:watch": "node --test --watch",
     "demo": "node tools/demo.mjs",
-    "mock": "node tools/mock-model.mjs"
+    "mock": "node tools/mock-model.mjs",
+    "eval": "node tools/eval.mjs",
+    "mcp": "node src/mcp.mjs"
   }
 }

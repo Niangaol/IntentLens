@@ -87,3 +87,16 @@ test('超量事件按权重采样且保持时间顺序', () => {
   assert.ok(sampled.every((event, index, list) => index === 0 || list[index - 1].occurredAt <= event.occurredAt));
   assert.ok(sampled.some((event) => event.kind === 'data.create'));
 });
+
+test('system.usage 与 social/video/work 领域输出中文标签', () => {
+  const usage = normalizeEvent({
+    id: 'evt_u1', kind: 'system.usage', domain: 'device', target: 'Code.exe',
+    occurredAt: NOW, payload: { seconds: 120 },
+  }, { now: NOW }).event;
+  assert.match(eventLine(usage), /使用记录·电脑 Code\.exe/);
+
+  const social = normalizeEvent({
+    id: 'evt_s1', kind: 'ui.click', domain: 'social', target: '微信', occurredAt: NOW,
+  }, { now: NOW }).event;
+  assert.match(eventLine(social), /点击·社交 微信/);
+});

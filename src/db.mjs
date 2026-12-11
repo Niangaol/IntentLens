@@ -42,7 +42,10 @@ CREATE TABLE IF NOT EXISTS analyses (
   status TEXT NOT NULL,
   latency_ms INTEGER NOT NULL DEFAULT 0,
   prompt_chars INTEGER NOT NULL DEFAULT 0,
+  prompt_tokens INTEGER NOT NULL DEFAULT 0,
+  completion_tokens INTEGER NOT NULL DEFAULT 0,
   candidates_count INTEGER NOT NULL DEFAULT 0,
+  dropped_json TEXT NOT NULL DEFAULT '[]',
   raw TEXT NOT NULL DEFAULT '',
   error TEXT,
   created_at INTEGER NOT NULL
@@ -80,6 +83,38 @@ CREATE TABLE IF NOT EXISTS kv (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS deliveries (
+  id TEXT PRIMARY KEY,
+  webhook_id TEXT NOT NULL,
+  webhook_name TEXT NOT NULL DEFAULT '',
+  event_type TEXT NOT NULL,
+  target_id TEXT,
+  url TEXT NOT NULL,
+  status TEXT NOT NULL,
+  http_status INTEGER NOT NULL DEFAULT 0,
+  latency_ms INTEGER NOT NULL DEFAULT 0,
+  error TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS deliveries_time ON deliveries(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS eval_runs (
+  id TEXT PRIMARY KEY,
+  mode TEXT NOT NULL,
+  model TEXT NOT NULL DEFAULT '',
+  total_scenarios INTEGER NOT NULL DEFAULT 0,
+  passed_scenarios INTEGER NOT NULL DEFAULT 0,
+  top1_accuracy REAL NOT NULL DEFAULT 0,
+  recall3 REAL NOT NULL DEFAULT 0,
+  negative_fp_rate REAL NOT NULL DEFAULT 0,
+  evidence_rate REAL NOT NULL DEFAULT 0,
+  avg_latency_ms INTEGER NOT NULL DEFAULT 0,
+  total_tokens INTEGER NOT NULL DEFAULT 0,
+  report_json TEXT NOT NULL DEFAULT '{}',
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS eval_runs_time ON eval_runs(created_at DESC);
 `;
 
 function nowMs() {
@@ -128,7 +163,10 @@ function toAnalysis(row) {
     status: row.status,
     latencyMs: row.latency_ms,
     promptChars: row.prompt_chars,
+    promptTokens: row.prompt_tokens ?? 0,
+    completionTokens: row.completion_tokens ?? 0,
     candidatesCount: row.candidates_count,
+    dropped: safeJson(row.dropped_json, []),
     raw: row.raw,
     error: row.error ?? null,
     createdAt: row.created_at,
@@ -166,6 +204,13 @@ function safeJson(text, fallback) {
   }
 }
 
+function ensureMigrations(db) {
+  const columns = new Set(db.prepare('PRAGMA table_info(analyses)').all().map((col) => col.name));
+  if (!columns.has('prompt_tokens')) db.exec('ALTER TABLE analyses ADD COLUMN prompt_tokens INTEGER NOT NULL DEFAULT 0');
+  if (!columns.has('completion_tokens')) db.exec('ALTER TABLE analyses ADD COLUMN completion_tokens INTEGER NOT NULL DEFAULT 0');
+  if (!columns.has('dropped_json')) db.exec("ALTER TABLE analyses ADD COLUMN dropped_json TEXT NOT NULL DEFAULT '[]'");
+}
+
 export function openDatabase(file) {
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
@@ -173,6 +218,7 @@ export function openDatabase(file) {
   db.exec('PRAGMA synchronous = NORMAL');
   db.exec('PRAGMA busy_timeout = 4000');
   db.exec(SCHEMA);
+  ensureMigrations(db);
   return db;
 }
 
@@ -305,12 +351,23 @@ export function createStore(db, { now = nowMs } = {}) {
       .all(...params).map(toWindow);
   }
 
+  function listWindowsWithAnalyses(options = {}) {
+    const rows = listWindows(options);
+    const latestStmt = statement('SELECT * FROM analyses WHERE window_id = ? ORDER BY created_at DESC LIMIT 1');
+    return rows.map((win) => ({
+      ...win,
+      latestAnalysis: toAnalysis(latestStmt.get(win.id)),
+    }));
+  }
+
   function saveAnalysis(record) {
     statement(`INSERT OR REPLACE INTO analyses
-      (id, window_id, model, status, latency_ms, prompt_chars, candidates_count, raw, error, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      (id, window_id, model, status, latency_ms, prompt_chars, prompt_tokens, completion_tokens, candidates_count, dropped_json, raw, error, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
       record.id, record.windowId ?? null, record.model ?? '', record.status,
-      record.latencyMs ?? 0, record.promptChars ?? 0, record.candidatesCount ?? 0,
+      record.latencyMs ?? 0, record.promptChars ?? 0,
+      record.promptTokens ?? 0, record.completionTokens ?? 0,
+      record.candidatesCount ?? 0, JSON.stringify(record.dropped ?? []),
       record.raw ?? '', record.error ?? null, record.createdAt ?? now(),
     );
     return record;
@@ -400,6 +457,118 @@ export function createStore(db, { now = nowMs } = {}) {
       .run(adapter, JSON.stringify(payload), now());
   }
 
+  function saveDelivery(record) {
+    statement(`INSERT OR REPLACE INTO deliveries
+      (id, webhook_id, webhook_name, event_type, target_id, url, status, http_status, latency_ms, error, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      record.id, record.webhookId, record.webhookName ?? '', record.eventType,
+      record.targetId ?? null, record.url, record.status,
+      record.httpStatus ?? 0, record.latencyMs ?? 0, record.error ?? null, record.createdAt ?? now(),
+    );
+    return record;
+  }
+
+  function listDeliveries({ webhookId = null, limit = 50 } = {}) {
+    const params = [];
+    const where = webhookId ? 'WHERE webhook_id = ?' : '';
+    if (webhookId) params.push(webhookId);
+    params.push(Math.min(200, Math.max(1, Math.trunc(limit) || 50)));
+    return statement(`SELECT * FROM deliveries ${where} ORDER BY created_at DESC LIMIT ?`).all(...params).map((row) => ({
+      id: row.id,
+      webhookId: row.webhook_id,
+      webhookName: row.webhook_name,
+      eventType: row.event_type,
+      targetId: row.target_id ?? null,
+      url: row.url,
+      status: row.status,
+      httpStatus: row.http_status,
+      latencyMs: row.latency_ms,
+      error: row.error ?? null,
+      createdAt: row.created_at,
+    }));
+  }
+
+  function saveEvalRun(record) {
+    statement(`INSERT OR REPLACE INTO eval_runs
+      (id, mode, model, total_scenarios, passed_scenarios, top1_accuracy, recall3,
+       negative_fp_rate, evidence_rate, avg_latency_ms, total_tokens, report_json, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      record.id, record.mode, record.model ?? '', record.totalScenarios ?? 0, record.passedScenarios ?? 0,
+      record.top1Accuracy ?? 0, record.recall3 ?? 0, record.negativeFpRate ?? 0,
+      record.evidenceRate ?? 0, record.avgLatencyMs ?? 0, record.totalTokens ?? 0,
+      JSON.stringify(record.report ?? {}), record.createdAt ?? now(),
+    );
+    return record;
+  }
+
+  function listEvalRuns({ limit = 20 } = {}) {
+    const safeLimit = Math.min(100, Math.max(1, Math.trunc(limit) || 20));
+    return statement('SELECT * FROM eval_runs ORDER BY created_at DESC LIMIT ?').all(safeLimit).map((row) => ({
+      id: row.id,
+      mode: row.mode,
+      model: row.model,
+      totalScenarios: row.total_scenarios,
+      passedScenarios: row.passed_scenarios,
+      top1Accuracy: row.top1_accuracy,
+      recall3: row.recall3,
+      negativeFpRate: row.negative_fp_rate,
+      evidenceRate: row.evidence_rate,
+      avgLatencyMs: row.avg_latency_ms,
+      totalTokens: row.total_tokens,
+      report: safeJson(row.report_json, {}),
+      createdAt: row.created_at,
+    }));
+  }
+
+  function feedbackStats() {
+    const rows = statement('SELECT intent, feedback, COUNT(*) AS count FROM candidates WHERE feedback IS NOT NULL GROUP BY intent, feedback').all();
+    let useful = 0;
+    let notUseful = 0;
+    let dismissed = 0;
+    const byIntent = {};
+    for (const row of rows) {
+      const count = Number(row.count ?? 0);
+      const entry = byIntent[row.intent] ?? { useful: 0, notUseful: 0, dismissed: 0, total: 0, precisionRate: null };
+      if (row.feedback === 'useful') {
+        useful += count;
+        entry.useful += count;
+      } else if (row.feedback === 'not_useful') {
+        notUseful += count;
+        entry.notUseful += count;
+      } else if (row.feedback === 'dismissed') {
+        dismissed += count;
+        entry.dismissed += count;
+      }
+      entry.total = entry.useful + entry.notUseful + entry.dismissed;
+      const intentJudged = entry.useful + entry.notUseful;
+      entry.precisionRate = intentJudged > 0 ? Math.round((entry.useful / intentJudged) * 1000) / 1000 : null;
+      byIntent[row.intent] = entry;
+    }
+    const judged = useful + notUseful;
+    return {
+      useful,
+      notUseful,
+      dismissed,
+      total: judged + dismissed,
+      judged,
+      precisionRate: judged > 0 ? Math.round((useful / judged) * 1000) / 1000 : null,
+      byIntent,
+    };
+  }
+
+  function recentFeedback(limit = 6) {
+    const safeLimit = Math.min(20, Math.max(1, Math.trunc(limit) || 6));
+    return statement(`SELECT intent, label, feedback, rationale, updated_at FROM candidates
+      WHERE feedback IN ('useful', 'not_useful')
+      ORDER BY updated_at DESC LIMIT ?`).all(safeLimit).map((row) => ({
+      intent: row.intent,
+      label: row.label,
+      feedback: row.feedback,
+      rationale: row.rationale,
+      updatedAt: row.updated_at,
+    }));
+  }
+
   function stats({ hours = 24 } = {}) {
     const since = now() - hours * 3600 * 1000;
     const dayAgo = now() - 24 * 3600 * 1000;
@@ -409,7 +578,14 @@ export function createStore(db, { now = nowMs } = {}) {
     const analyses24h = statement('SELECT COUNT(*) AS count FROM analyses WHERE created_at >= ?').get(dayAgo)?.count ?? 0;
     const failures24h = statement(`SELECT COUNT(*) AS count FROM analyses WHERE created_at >= ? AND status != 'ok'`).get(dayAgo)?.count ?? 0;
     const candidates24h = statement('SELECT COUNT(*) AS count FROM candidates WHERE created_at >= ?').get(dayAgo)?.count ?? 0;
-    const promptChars = statement('SELECT COALESCE(SUM(prompt_chars), 0) AS chars FROM analyses WHERE created_at >= ?').get(dayAgo)?.chars ?? 0;
+    const usageRow = statement(`SELECT
+      COALESCE(SUM(prompt_chars), 0) AS chars,
+      COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens,
+      COALESCE(SUM(completion_tokens), 0) AS completion_tokens
+      FROM analyses WHERE created_at >= ?`).get(dayAgo);
+    const promptChars = usageRow?.chars ?? 0;
+    const promptTokens24h = usageRow?.prompt_tokens ?? 0;
+    const completionTokens24h = usageRow?.completion_tokens ?? 0;
     const byKind = statement(`SELECT kind, COUNT(*) AS count FROM events WHERE occurred_at >= ? GROUP BY kind ORDER BY count DESC`).all(since);
     const byDomain = statement(`SELECT COALESCE(domain, '') AS domain, COUNT(*) AS count FROM events WHERE occurred_at >= ? GROUP BY domain ORDER BY count DESC`).all(since);
     return {
@@ -420,8 +596,11 @@ export function createStore(db, { now = nowMs } = {}) {
       failures24h,
       candidates24h,
       promptChars24h: promptChars,
+      promptTokens24h,
+      completionTokens24h,
       byKind,
       byDomain,
+      feedback: feedbackStats(),
       totals: {
         events: countEvents(),
         windows: statement('SELECT COUNT(*) AS count FROM windows').get()?.count ?? 0,
@@ -436,6 +615,7 @@ export function createStore(db, { now = nowMs } = {}) {
     const analyses = statement('DELETE FROM analyses WHERE created_at < ?').run(cutoff);
     const candidates = statement(`DELETE FROM candidates WHERE expires_at > 0 AND expires_at < ? AND status != 'accepted'`).run(stamp);
     const windows = statement(`DELETE FROM windows WHERE to_at < ? AND status != 'pending'`).run(cutoff);
+    statement('DELETE FROM deliveries WHERE created_at < ?').run(cutoff);
     return {
       events: Number(events.changes ?? 0),
       analyses: Number(analyses.changes ?? 0),
@@ -454,6 +634,7 @@ export function createStore(db, { now = nowMs } = {}) {
       if (scope === 'all') {
         db.exec('DELETE FROM kv');
         db.exec('DELETE FROM adapter_state');
+        db.exec('DELETE FROM deliveries');
       }
       db.exec('COMMIT');
     } catch (error) {
@@ -484,6 +665,7 @@ export function createStore(db, { now = nowMs } = {}) {
     updateWindowStatus,
     getWindow,
     listWindows,
+    listWindowsWithAnalyses,
     saveAnalysis,
     listAnalyses,
     insertCandidate,
@@ -496,6 +678,12 @@ export function createStore(db, { now = nowMs } = {}) {
     setKV,
     getAdapterState,
     setAdapterState,
+    saveDelivery,
+    listDeliveries,
+    saveEvalRun,
+    listEvalRuns,
+    feedbackStats,
+    recentFeedback,
     stats,
     purge,
     clearAll,

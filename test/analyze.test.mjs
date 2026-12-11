@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { openDatabase, createStore } from '../src/db.mjs';
 import { defaultConfig } from '../src/config.mjs';
-import { createAnalyzer, adjustConfidence } from '../src/analyze.mjs';
+import { createAnalyzer, adjustConfidence, computeFeedbackFactor } from '../src/analyze.mjs';
 import { ModelError } from '../src/model.mjs';
 
 const NOW = Date.parse('2026-11-28T19:06:00+08:00');
@@ -284,5 +284,59 @@ test('手动分析会建一个 manual 窗口，范围非法时拒绝', async () 
   assert.equal(result.status, 'ok');
   const manual = store.listWindows({ status: 'analyzed' }).find((window) => window.trigger === 'manual');
   assert.ok(manual);
+  db.close();
+});
+
+test('反馈校准因子根据历史有用率平滑调整置信度', () => {
+  assert.equal(computeFeedbackFactor(null), 1);
+  assert.equal(computeFeedbackFactor({ useful: 1, notUseful: 0 }), 1);
+  assert.ok(computeFeedbackFactor({ useful: 8, notUseful: 0 }) > 1.05);
+  assert.ok(computeFeedbackFactor({ useful: 0, notUseful: 8 }) < 0.9);
+});
+
+test('历史反馈会注入提示词并持久化真实 token 用量', async () => {
+  const events = Array.from({ length: 4 }, (_, index) => baseEvent(index));
+  const db = openDatabase(':memory:');
+  const store = createStore(db, { now: () => NOW });
+  store.insertEvents(events);
+  store.insertWindow({
+    id: 'win_fb', app: 'shunshou', fromAt: NOW - 10 * 60000, toAt: NOW,
+    eventCount: events.length, trigger: 'burst', status: 'pending', createdAt: NOW,
+  });
+  store.insertCandidate({
+    id: 'cand_old', analysisId: 'ana_old', windowId: null, intent: 'ledger.capture_plan',
+    label: '想补记账', rawConfidence: 0.7, confidence: 0.7, rationale: '之前算对了',
+    evidence: [events[0].id], suggestedAction: {}, fingerprint: 'fp_old', status: 'accepted',
+    feedback: 'useful', createdAt: NOW - 3 * 3600 * 1000, updatedAt: NOW - 1000, expiresAt: NOW + 100000,
+  });
+
+  let capturedPrompt = '';
+  const analyzer = createAnalyzer({
+    store,
+    getConfig: () => defaultConfig(),
+    now: () => NOW,
+    timeZone: ZONE,
+    logger: { info() {}, warn() {}, error() {} },
+    createModel: () => ({
+      complete: async (messages) => {
+        capturedPrompt = messages.map((m) => m.content).join('\n');
+        return {
+          content: JSON.stringify({
+            candidates: [{ intent: 'ledger.capture_plan', confidence: 0.8, evidence: [events[0].id], rationale: '补记一笔' }],
+          }),
+          latencyMs: 25,
+          usage: { prompt_tokens: 300, completion_tokens: 55 },
+        };
+      },
+    }),
+  });
+
+  const res = await analyzer.analyzeWindow('win_fb');
+  assert.match(capturedPrompt, /近期用户反馈参考/);
+  assert.equal(res.promptTokens, 300);
+  assert.equal(res.completionTokens, 55);
+  const saved = store.listAnalyses({ windowId: 'win_fb' })[0];
+  assert.equal(saved.promptTokens, 300);
+  assert.equal(saved.completionTokens, 55);
   db.close();
 });

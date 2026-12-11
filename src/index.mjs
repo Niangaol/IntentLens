@@ -1,18 +1,9 @@
 #!/usr/bin/env node
 import path from 'node:path';
-import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { loadConfig } from './config.mjs';
-import { openDatabase, createStore } from './db.mjs';
-import { createAnalyzer } from './analyze.mjs';
-import { createScheduler } from './rules.mjs';
-import { createServer } from './server.mjs';
-import { normalizeEvent } from './events.mjs';
-import { createShunshouAdapter } from './adapters/shunshouFiles.mjs';
-import { createJsonlAdapter } from './adapters/jsonlWatch.mjs';
-import { createVibeTraceAdapter } from './adapters/vibetrace.mjs';
+import { VERSION } from './lib/meta.mjs';
+import { createEngine } from './engine.mjs';
 
-const VERSION = '0.1.0';
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 
 function parseArgs(argv) {
@@ -75,100 +66,14 @@ if (args.help) {
   process.exit(0);
 }
 
-const loaded = loadConfig({
+const engine = createEngine({
   root,
   configPath: args.config ? path.resolve(args.config) : null,
-  env: process.env,
-});
-const runtime = { config: loaded.config };
-if (Number.isFinite(args.port) && args.port > 0) runtime.config.port = args.port;
-if (args.dataDir) runtime.config.dataDir = path.resolve(args.dataDir);
-runtime.config.dataDir = path.resolve(runtime.config.dataDir);
-fs.mkdirSync(runtime.config.dataDir, { recursive: true });
-
-const dbFile = path.join(runtime.config.dataDir, 'intent.db');
-const db = openDatabase(dbFile);
-const store = createStore(db);
-const analyzer = createAnalyzer({
-  store,
-  getConfig: () => runtime.config,
-  logger: console,
-});
-const scheduler = createScheduler({
-  store,
-  getConfig: () => runtime.config,
-  analyzer,
-  logger: console,
-  tickMs: 30000,
-});
-
-async function ingestEvents(rawList) {
-  const stamp = Date.now();
-  const accepted = [];
-  const rejected = [];
-  rawList.forEach((raw, index) => {
-    const result = normalizeEvent(raw, { now: stamp, defaultApp: 'adapter' });
-    if (result.ok) accepted.push(result.event);
-    else rejected.push({ index, error: result.error });
-  });
-  if (rejected.length) {
-    console.warn(`  采集适配器有 ${rejected.length} 条事件被忽略，第一条原因：${rejected[0].error}`);
-  }
-  return store.insertEvents(accepted);
-}
-
-let adapters = [];
-
-function rebuildAdapters() {
-  for (const adapter of adapters) adapter.stop();
-  adapters = [];
-  if (args.noAdapters) return;
-  const config = runtime.config;
-  if (config.adapters.shunshouFiles.enabled && config.adapters.shunshouFiles.dir) {
-    adapters.push(createShunshouAdapter({
-      dir: config.adapters.shunshouFiles.dir,
-      app: config.adapters.shunshouFiles.app,
-      pollMs: config.adapters.shunshouFiles.pollMs,
-      onEvents: ingestEvents,
-      logger: console,
-    }));
-  }
-  if (config.adapters.jsonlWatch.enabled && config.adapters.jsonlWatch.sources.length) {
-    adapters.push(createJsonlAdapter({
-      sources: config.adapters.jsonlWatch.sources,
-      pollMs: config.adapters.jsonlWatch.pollMs,
-      onEvents: ingestEvents,
-      logger: console,
-    }));
-  }
-  if (config.adapters.vibetrace.enabled && config.adapters.vibetrace.dir) {
-    adapters.push(createVibeTraceAdapter({
-      dir: config.adapters.vibetrace.dir,
-      app: config.adapters.vibetrace.app,
-      pollMs: config.adapters.vibetrace.pollMs,
-      backfillDays: config.adapters.vibetrace.backfillDays,
-      minTotalSeconds: config.adapters.vibetrace.minTotalSeconds,
-      onEvents: ingestEvents,
-      store,
-      logger: console,
-    }));
-  }
-  for (const adapter of adapters) adapter.start();
-}
-
-rebuildAdapters();
-
-const server = createServer({
-  store,
-  runtime,
-  analyzer,
-  scheduler,
-  adapters: () => adapters,
-  logger: console,
-  configPath: loaded.configPath,
-  panelDir: path.join(root, 'src', 'panel'),
-  onConfigChange: () => rebuildAdapters(),
-  onDataCleared: () => rebuildAdapters(),
+  overrides: {
+    port: Number.isFinite(args.port) && args.port > 0 ? args.port : undefined,
+    dataDir: args.dataDir || undefined,
+  },
+  noAdapters: args.noAdapters,
 });
 
 let shuttingDown = false;
@@ -176,32 +81,24 @@ function shutdown(signal) {
   if (shuttingDown) return;
   shuttingDown = true;
   console.log(`\n收到 ${signal}，正在收尾…`);
-  scheduler.stop();
-  for (const adapter of adapters) adapter.stop();
-  server.close(() => {
-    try { db.close(); } catch { /* 关闭失败也不阻塞退出。 */ }
-    process.exit(0);
-  });
-  setTimeout(() => {
-    try { db.close(); } catch { /* 忽略。 */ }
-    process.exit(0);
-  }, 3000).unref();
+  const forceExit = setTimeout(() => process.exit(0), 3000);
+  forceExit.unref();
+  engine.stop().then(() => process.exit(0), () => process.exit(1));
 }
 
 process.on('SIGINT', () => shutdown('SIGINT'));
 process.on('SIGTERM', () => shutdown('SIGTERM'));
 
-server.listen(runtime.config.port, runtime.config.host, () => {
-  console.log(banner(runtime.config, loaded.configPath, loaded.created, args, dbFile));
+try {
+  await engine.start();
+  console.log(banner(engine.runtime.config, engine.configPath, engine.created, args, engine.dbFile));
   console.log('  按 Ctrl+C 停止。\n');
-  scheduler.start();
-});
-
-server.on('error', (error) => {
-  if (error.code === 'EADDRINUSE') {
-    console.error(`端口 ${runtime.config.port} 已被占用。用 --port 换一个，或先停掉占用进程。`);
+} catch (error) {
+  if (error?.code === 'EADDRINUSE') {
+    console.error(`端口 ${engine.runtime.config.port} 已被占用。用 --port 换一个，或先停掉占用进程。`);
   } else {
-    console.error(`HTTP 服务启动失败：${error.message}`);
+    console.error(`HTTP 服务启动失败：${error?.message ?? error}`);
   }
+  await engine.stop().catch(() => {});
   process.exit(1);
-});
+}

@@ -251,5 +251,6 @@
       "backfillDays": 7,
       "minTotalSeconds": 30
     }
-  }
+  },
+  "webhooks": []
 }

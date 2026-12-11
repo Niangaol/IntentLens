@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { aggregateSessions, listDayFolders, readUsageLines } from '../vibetrace.mjs';
+import { localDateKey } from '../lib/time.mjs';
 
 /**
  * 观察 VibeTrace 的每日 usage.jsonl，把「应用 × 时长」聚合成 system.usage 事件。
@@ -156,7 +157,7 @@ export function createVibeTraceAdapter({
       }
       // 只检查最近 backfillDays 天（旧目录不会再变），加上今天可能新建的目录。
       const watched = new Set(allDays.slice(-Math.max(1, Math.min(60, backfillDays))));
-      const today = new Date(now()).toISOString().slice(0, 10);
+      const today = localDateKey(now());
       if (allDays.includes(today)) watched.add(today);
       const events = [];
       for (const day of watched) {

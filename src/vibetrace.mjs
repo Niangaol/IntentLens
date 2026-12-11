@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { readJsonlIncremental } from './lib/jsonl.mjs';
 
 export const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -28,39 +29,16 @@ export function parseLocalTime(value) {
  * 只读打开，文件不存在时安静返回 missing。
  */
 export function readUsageLines(file, { offset = 0, remainder = '' } = {}) {
-  let stat;
-  try {
-    stat = fs.statSync(file);
-  } catch {
-    return { ok: false, missing: true, offset, remainder, lines: [] };
-  }
-  const size = stat.size;
-  const start = size < offset ? 0 : offset;
-  if (size === start) {
-    return { ok: true, offset: start, remainder, lines: [], size, mtimeMs: stat.mtimeMs };
-  }
-  const buffer = Buffer.alloc(size - start);
-  const fd = fs.openSync(file, 'r');
-  try {
-    fs.readSync(fd, buffer, 0, buffer.length, start);
-  } finally {
-    fs.closeSync(fd);
-  }
-  const text = remainder + buffer.toString('utf8');
-  const parts = text.split('\n');
-  const nextRemainder = parts.pop() ?? '';
-  const lines = [];
-  for (const raw of parts) {
-    const trimmed = raw.trim();
-    if (!trimmed) continue;
-    try {
-      const value = JSON.parse(trimmed);
-      if (value && typeof value === 'object') lines.push(value);
-    } catch {
-      /* 坏行跳过，不影响后续。 */
-    }
-  }
-  return { ok: true, offset: size, remainder: nextRemainder, lines, size, mtimeMs: stat.mtimeMs };
+  const res = readJsonlIncremental(file, { offset, remainder });
+  return {
+    ok: res.ok,
+    missing: res.missing,
+    offset: res.offset,
+    remainder: res.remainder,
+    lines: res.lines,
+    size: res.size,
+    mtimeMs: res.mtimeMs,
+  };
 }
 
 export function sessionSeconds(row) {

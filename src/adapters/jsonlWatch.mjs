@@ -1,4 +1,4 @@
-import fs from 'node:fs';
+import { readJsonlIncremental } from '../lib/jsonl.mjs';
 
 /**
  * 通用的 JSONL 跟随适配器：一行一条事件对象，字段按 normalizeEvent 的约定。
@@ -26,50 +26,23 @@ export function createJsonlAdapter({ sources = [], pollMs = 10000, onEvents, log
     try {
       for (const source of sources) {
         const view = state.sources.find((item) => item.file === source.file);
-        let stat;
-        try {
-          stat = fs.statSync(source.file);
-        } catch {
+        const prev = cursors.get(source.file) ?? { offset: 0, remainder: '' };
+        const res = readJsonlIncremental(source.file, prev);
+        if (!res.ok) {
           view.error = '文件不存在';
           continue;
         }
-        const cursor = cursors.get(source.file) ?? { offset: 0, remainder: '' };
-        if (stat.size < cursor.offset) {
-          // 文件被截断或重建：从头读。
-          cursor.offset = 0;
-          cursor.remainder = '';
+        cursors.set(source.file, { offset: res.offset, remainder: res.remainder });
+        if (res.badLines > 0 && res.lastError) {
+          view.error = res.lastError;
         }
-        if (stat.size === cursor.offset) continue;
-        const length = stat.size - cursor.offset;
-        const buffer = Buffer.alloc(length);
-        const fd = fs.openSync(source.file, 'r');
-        try {
-          fs.readSync(fd, buffer, 0, length, cursor.offset);
-        } finally {
-          fs.closeSync(fd);
-        }
-        cursor.offset = stat.size;
-        const text = cursor.remainder + buffer.toString('utf8');
-        const lines = text.split('\n');
-        cursor.remainder = lines.pop() ?? '';
-        const rawEvents = [];
-        for (const line of lines) {
-          const trimmed = line.trim();
-          if (!trimmed) continue;
-          try {
-            const value = JSON.parse(trimmed);
-            rawEvents.push({ app: source.app, ...value });
-          } catch (error) {
-            view.error = `第 ${rawEvents.length + 1} 行不是 JSON：${error.message}`;
-          }
-        }
-        cursors.set(source.file, cursor);
-        if (rawEvents.length) {
+        if (res.lines.length) {
+          const rawEvents = res.lines.map((value) => ({ app: source.app, ...value }));
           try {
             const result = await onEvents(rawEvents);
             view.emitted += result?.inserted ?? 0;
             view.read += rawEvents.length;
-            view.error = null;
+            if (!res.badLines) view.error = null;
           } catch (error) {
             view.error = `写入失败：${error.message}`;
             logger.warn?.(`JSONL 适配器写入失败：${error.message}`);

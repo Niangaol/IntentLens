@@ -1,0 +1,156 @@
+[
+  {
+    "id": "ledger-after-focus",
+    "name": "专注后补记账",
+    "category": "ledger",
+    "description": "专注完成后打开账本、填到一半切走又回来补了一笔午饭支出与付款通知。",
+    "expectedIntents": ["ledger.capture_plan"],
+    "negative": false,
+    "events": [
+      { "id": "evt_s1_1", "app": "shunshou", "source": "data", "kind": "data.update", "domain": "focus", "target": "写周报", "offsetMin": -25, "payload": { "statusAfter": "completed", "minutes": 25 } },
+      { "id": "evt_s1_2", "app": "shunshou", "source": "ui", "kind": "ui.click", "domain": "ledger", "target": "记一笔", "offsetMin": -14, "payload": {} },
+      { "id": "evt_s1_3", "app": "shunshou", "source": "ui", "kind": "ui.form.abandon", "domain": "ledger", "target": "新增支出", "offsetMin": -12, "payload": { "reason": "切走了" } },
+      { "id": "evt_s1_4", "app": "shunshou", "source": "data", "kind": "data.create", "domain": "ledger", "target": "食堂午饭", "offsetMin": -3, "payload": { "amountCents": 1850, "category": "吃饭" } },
+      { "id": "evt_s1_5", "app": "shunshou", "source": "system", "kind": "system.payment", "domain": "ledger", "target": "食堂", "offsetMin": -2, "payload": { "amountCents": 1850, "direction": "EXPENSE" } }
+    ]
+  },
+  {
+    "id": "work-log-after-focus",
+    "name": "专注结束补工时",
+    "category": "ledger",
+    "description": "完成助教值班专注后打开账本修改工时记录。",
+    "expectedIntents": ["ledger.work_log"],
+    "negative": false,
+    "events": [
+      { "id": "evt_s2_1", "app": "shunshou", "source": "data", "kind": "data.update", "domain": "focus", "target": "助教值班", "offsetMin": -10, "payload": { "statusBefore": "running", "statusAfter": "completed", "minutes": 60 } },
+      { "id": "evt_s2_2", "app": "shunshou", "source": "ui", "kind": "ui.route.enter", "domain": "app", "target": "账本", "offsetMin": -6, "payload": {} },
+      { "id": "evt_s2_3", "app": "shunshou", "source": "data", "kind": "data.update", "domain": "ledger", "target": "工时记录", "offsetMin": -2, "payload": { "durationMinutes": 60 } }
+    ]
+  },
+  {
+    "id": "schedule-planning",
+    "name": "翻日程找空档",
+    "category": "schedule",
+    "description": "连续进入日程页并切换不同日期查看空档。",
+    "expectedIntents": ["schedule.create"],
+    "negative": false,
+    "events": [
+      { "id": "evt_s3_1", "app": "shunshou", "source": "ui", "kind": "ui.route.enter", "domain": "schedule", "target": "日程", "offsetMin": -8, "payload": {} },
+      { "id": "evt_s3_2", "app": "shunshou", "source": "ui", "kind": "ui.click", "domain": "schedule", "target": "看 周四", "offsetMin": -6, "payload": {} },
+      { "id": "evt_s3_3", "app": "shunshou", "source": "ui", "kind": "ui.click", "domain": "schedule", "target": "看 周五", "offsetMin": -4, "payload": {} },
+      { "id": "evt_s3_4", "app": "shunshou", "source": "ui", "kind": "ui.click", "domain": "schedule", "target": "查看空档", "offsetMin": -2, "payload": {} }
+    ]
+  },
+  {
+    "id": "schedule-reschedule",
+    "name": "反复修改日程时间",
+    "category": "schedule",
+    "description": "连续两次修改同一条日程的时间安排。",
+    "expectedIntents": ["schedule.reschedule"],
+    "negative": false,
+    "events": [
+      { "id": "evt_s4_1", "app": "shunshou", "source": "ui", "kind": "ui.click", "domain": "schedule", "target": "高数复习", "offsetMin": -7, "payload": {} },
+      { "id": "evt_s4_2", "app": "shunshou", "source": "data", "kind": "data.update", "domain": "schedule", "target": "高数复习", "offsetMin": -5, "payload": { "action": "修改时间" } },
+      { "id": "evt_s4_3", "app": "shunshou", "source": "data", "kind": "data.update", "domain": "schedule", "target": "高数复习", "offsetMin": -2, "payload": { "action": "改期" } }
+    ]
+  },
+  {
+    "id": "stuck-searching",
+    "name": "连续搜不到想问助手",
+    "category": "assistant",
+    "description": "连续搜索三次无结果，随后点击助手入口。",
+    "expectedIntents": ["assistant.ask"],
+    "negative": false,
+    "events": [
+      { "id": "evt_s5_1", "app": "shunshou", "source": "ui", "kind": "ui.search", "domain": "app", "target": "报销流程", "offsetMin": -6, "payload": { "results": 0 } },
+      { "id": "evt_s5_2", "app": "shunshou", "source": "ui", "kind": "ui.search", "domain": "app", "target": "发票", "offsetMin": -4, "payload": { "results": 0 } },
+      { "id": "evt_s5_3", "app": "shunshou", "source": "ui", "kind": "ui.search", "domain": "app", "target": "财务处", "offsetMin": -2, "payload": { "results": 0 } },
+      { "id": "evt_s5_4", "app": "shunshou", "source": "ui", "kind": "ui.click", "domain": "assistant", "target": "打开助手", "offsetMin": -1, "payload": {} }
+    ]
+  },
+  {
+    "id": "douyin-relax",
+    "name": "连刷短视频放松",
+    "category": "video",
+    "description": "在抖音连续点击下一条并点赞。",
+    "expectedIntents": ["media.relax"],
+    "negative": false,
+    "events": [
+      { "id": "evt_s6_1", "app": "demo-phone", "source": "ui", "kind": "ui.click", "domain": "video", "target": "抖音 · 下一条", "offsetMin": -5, "payload": {} },
+      { "id": "evt_s6_2", "app": "demo-phone", "source": "ui", "kind": "ui.click", "domain": "video", "target": "抖音 · 点赞", "offsetMin": -3, "payload": {} },
+      { "id": "evt_s6_3", "app": "demo-phone", "source": "ui", "kind": "ui.click", "domain": "video", "target": "抖音 · 下一条", "offsetMin": -1, "payload": {} }
+    ]
+  },
+  {
+    "id": "bili-collect",
+    "name": "收藏稍后再看内容",
+    "category": "video",
+    "description": "在 B 站看视频后点赞、收藏并加入稍后再看。",
+    "expectedIntents": ["media.collect"],
+    "negative": false,
+    "events": [
+      { "id": "evt_s7_1", "app": "demo-phone", "source": "ui", "kind": "ui.route.enter", "domain": "video", "target": "B站播放页", "offsetMin": -5, "payload": {} },
+      { "id": "evt_s7_2", "app": "demo-phone", "source": "ui", "kind": "ui.click", "domain": "video", "target": "收藏", "offsetMin": -3, "payload": {} },
+      { "id": "evt_s7_3", "app": "demo-phone", "source": "data", "kind": "data.create", "domain": "video", "target": "稍后再看", "offsetMin": -1, "payload": {} }
+    ]
+  },
+  {
+    "id": "dingtalk-wrapup",
+    "name": "钉钉打卡审批",
+    "category": "work",
+    "description": "在钉钉打卡并同意一条报销审批。",
+    "expectedIntents": ["work.handle"],
+    "negative": false,
+    "events": [
+      { "id": "evt_s8_1", "app": "demo-phone", "source": "data", "kind": "data.create", "domain": "work", "target": "钉钉打卡", "offsetMin": -5, "payload": {} },
+      { "id": "evt_s8_2", "app": "demo-phone", "source": "data", "kind": "data.update", "domain": "work", "target": "钉钉审批 · 报销单", "offsetMin": -2, "payload": { "status": "approved" } }
+    ]
+  },
+  {
+    "id": "wechat-hesitate",
+    "name": "微信打开聊天犹豫回复",
+    "category": "social",
+    "description": "打开微信会话并输入内容但尚未发出。",
+    "expectedIntents": ["social.reply"],
+    "negative": false,
+    "events": [
+      { "id": "evt_s9_1", "app": "demo-phone", "source": "ui", "kind": "ui.route.enter", "domain": "social", "target": "微信 · 助教群", "offsetMin": -4, "payload": {} },
+      { "id": "evt_s9_2", "app": "demo-phone", "source": "ui", "kind": "ui.input", "domain": "social", "target": "微信输入框", "offsetMin": -1, "payload": {} }
+    ]
+  },
+  {
+    "id": "vibetrace-deep-work",
+    "name": "电脑长时间深度开发",
+    "category": "device",
+    "description": "VibeTrace 汇总显示在 VS Code 与终端连续停留超过 90 分钟。",
+    "expectedIntents": ["device.deep_work"],
+    "negative": false,
+    "events": [
+      { "id": "evt_s10_1", "app": "vibetrace", "source": "system", "kind": "system.usage", "domain": "device", "target": "Code.exe", "offsetMin": -20, "payload": { "category": "AI编程", "seconds": 3600, "sessions": 90 } },
+      { "id": "evt_s10_2", "app": "vibetrace", "source": "system", "kind": "system.usage", "domain": "device", "target": "WindowsTerminal.exe", "offsetMin": -5, "payload": { "category": "编程", "seconds": 1800, "sessions": 45 } }
+    ]
+  },
+  {
+    "id": "vibetrace-rest",
+    "name": "高强度使用提示休息",
+    "category": "device",
+    "description": "单日连续在开发工具停留超过 3.5 小时。",
+    "expectedIntents": ["device.rest"],
+    "negative": false,
+    "events": [
+      { "id": "evt_s11_1", "app": "vibetrace", "source": "system", "kind": "system.usage", "domain": "device", "target": "Code.exe", "offsetMin": -5, "payload": { "category": "AI编程", "seconds": 12600, "sessions": 300 } }
+    ]
+  },
+  {
+    "id": "negative-casual-browse",
+    "name": "负样本：纯零散页面浏览",
+    "category": "negative",
+    "description": "只打开应用随便切了两个页面，没有任何实质操作，应返回空候选。",
+    "expectedIntents": [],
+    "negative": true,
+    "events": [
+      { "id": "evt_s12_1", "app": "shunshou", "source": "ui", "kind": "ui.session.start", "domain": "app", "target": "顺手", "offsetMin": -5, "payload": {} },
+      { "id": "evt_s12_2", "app": "shunshou", "source": "ui", "kind": "ui.route.enter", "domain": "app", "target": "首页", "offsetMin": -2, "payload": {} }
+    ]
+  }
+]

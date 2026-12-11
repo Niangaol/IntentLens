@@ -12,11 +12,21 @@ function makeId(prefix, now) {
   return `${prefix}_${now.toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
 }
 
-export function adjustConfidence({ raw, evidenceCount, total, lastAt, now }) {
+export function computeFeedbackFactor(intentStats) {
+  if (!intentStats) return 1;
+  const useful = Number(intentStats.useful || 0);
+  const notUseful = Number(intentStats.notUseful || 0);
+  if (useful + notUseful < 2) return 1;
+  const rate = (useful + 1) / (useful + notUseful + 2);
+  const factor = 1 + (rate - 0.5) * 0.4;
+  return Math.max(0.75, Math.min(1.15, Math.round(factor * 1000) / 1000));
+}
+
+export function adjustConfidence({ raw, evidenceCount, total, lastAt, now, feedbackFactor = 1 }) {
   const evidenceFactor = 0.9 + 0.1 * Math.min(1, evidenceCount / Math.max(1, total));
   const ageMinutes = Math.max(0, (now - lastAt) / 60000);
   const recencyFactor = ageMinutes <= 5 ? 1 : ageMinutes <= 30 ? 0.95 : 0.9;
-  const value = raw * evidenceFactor * recencyFactor;
+  const value = raw * evidenceFactor * recencyFactor * feedbackFactor;
   return Math.max(0, Math.min(1, Math.round(value * 1000) / 1000));
 }
 
@@ -30,7 +40,7 @@ export function fingerprintFor(intent, lastAt, evidenceEvents, timeZone) {
 
 export function createAnalyzer({
   store, getConfig, logger = console, now = Date.now, timeZone,
-  fetchImpl = globalThis.fetch, createModel = createModelClient,
+  fetchImpl = globalThis.fetch, createModel = createModelClient, bus = null,
 }) {
   const zone = timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const inFlight = new Set();
@@ -69,6 +79,8 @@ export function createAnalyzer({
       const redactor = createRedactor(config.privacy);
       const sampled = sampleForPrompt(events, config.rules.maxEventsPerPrompt);
       const promptEvents = sampled.map((event) => redactor.redactEvent(event));
+      const feedbackStats = store.feedbackStats?.() ?? null;
+      const feedbackHints = store.recentFeedback?.(6) ?? [];
       const prompt = buildPrompt({
         window: { ...window, reason: window.trigger },
         events: promptEvents,
@@ -76,6 +88,7 @@ export function createAnalyzer({
         timeZone: zone,
         now: stamp,
         maxEvents: config.rules.maxEventsPerPrompt,
+        feedbackHints,
       });
 
       const model = createModel({ config: config.model, fetchImpl, logger });
@@ -88,17 +101,22 @@ export function createAnalyzer({
           latencyMs: 0, promptChars: prompt.promptChars, candidatesCount: 0, raw: '',
           error: `${error.code ?? 'error'}: ${error.message}`, createdAt: stamp,
         });
+        bus?.emit('analysis:done', { analysisId, windowId, status: 'error', error: error.message });
         error.analysisId = analysisId;
         throw error;
       }
+
+      const promptTokens = Number(result.usage?.prompt_tokens || 0);
+      const completionTokens = Number(result.usage?.completion_tokens || 0);
 
       const parsed = extractJson(result.content);
       if (!parsed.ok) {
         store.saveAnalysis({
           id: analysisId, windowId, model: config.model.model, status: 'invalid_json',
-          latencyMs: result.latencyMs, promptChars: prompt.promptChars, candidatesCount: 0,
+          latencyMs: result.latencyMs, promptChars: prompt.promptChars, promptTokens, completionTokens, candidatesCount: 0,
           raw: String(result.content).slice(0, 8000), error: parsed.error, createdAt: stamp,
         });
+        bus?.emit('analysis:done', { analysisId, windowId, status: 'invalid_json', error: parsed.error });
         return { analysisId, status: 'invalid_json', error: parsed.error, candidates: [], merged: [], dropped: [] };
       }
 
@@ -117,12 +135,14 @@ export function createAnalyzer({
       const merged = [];
 
       for (const item of validated.candidates) {
+        const feedbackFactor = computeFeedbackFactor(feedbackStats?.byIntent?.[item.intent]);
         const confidence = adjustConfidence({
           raw: item.rawConfidence,
           evidenceCount: item.evidence.length,
           total: sampled.length,
           lastAt,
           now: stamp,
+          feedbackFactor,
         });
         const evidenceEvents = item.evidence.map((id) => eventById.get(id)).filter(Boolean);
         const fingerprint = fingerprintFor(item.intent, lastAt, evidenceEvents, zone);
@@ -177,9 +197,19 @@ export function createAnalyzer({
       store.saveAnalysis({
         id: analysisId, windowId, model: config.model.model, status: 'ok',
         latencyMs: result.latencyMs, promptChars: prompt.promptChars,
+        promptTokens, completionTokens,
         candidatesCount: created.length + merged.length,
+        dropped: validated.dropped,
         raw: String(result.content).slice(0, 8000), error: null, createdAt: stamp,
       });
+
+      bus?.emit('analysis:done', {
+        analysisId, windowId, status: 'ok',
+        created: created.length, merged: merged.length, latencyMs: result.latencyMs,
+      });
+      if (created.length || merged.length) {
+        bus?.emit('candidate:updated', { windowId, count: created.length + merged.length });
+      }
 
       logger.info?.(`窗口 ${windowId} 识别完成：新增 ${created.length} 条候选，合并 ${merged.length} 条。`);
       return {
@@ -190,6 +220,8 @@ export function createAnalyzer({
         dropped: validated.dropped,
         latencyMs: result.latencyMs,
         usage: result.usage ?? null,
+        promptTokens,
+        completionTokens,
         sampledCount: sampled.length,
         windowEventCount: events.length,
       };

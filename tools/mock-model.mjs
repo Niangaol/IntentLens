@@ -29,6 +29,7 @@ export function guessCandidates(promptText) {
   const ledgerAny = pick(/账本/);
   const focus = pick(/专注/);
   const schedule = pick(/日程/);
+  const scheduleUpdate = schedule.filter((line) => /修改数据/.test(line));
   const search = pick(/搜索/);
   const abandon = pick(/放弃填写/);
   const focusDone = focus.filter((line) => /修改数据/.test(line));
@@ -49,7 +50,7 @@ export function guessCandidates(promptText) {
   if (heavy) {
     candidates.push({
       intent: 'device.rest',
-      confidence: 0.62,
+      confidence: 0.74,
       rationale: '有一段电脑使用超过 3 小时，可能该起来走走了',
       evidence: idsFor(device).slice(0, 2),
       suggestedAction: { type: 'none', label: '', target: '' },
@@ -127,7 +128,16 @@ export function guessCandidates(promptText) {
       suggestedAction: { type: 'navigate', label: '补工时', target: 'ledger' },
     });
   }
-  if (schedule.length >= 2 && candidates.length < 2) {
+  if (scheduleUpdate.length >= 2 && candidates.length < 2) {
+    candidates.push({
+      intent: 'schedule.reschedule',
+      confidence: 0.72,
+      rationale: '反复修改同一条日程的时间，像是在改期',
+      evidence: idsFor(scheduleUpdate).slice(0, 2),
+      suggestedAction: { type: 'navigate', label: '改日程', target: 'schedule' },
+    });
+  }
+  if (schedule.length >= 2 && !scheduleUpdate.length && candidates.length < 2) {
     candidates.push({
       intent: 'schedule.create',
       confidence: 0.62,

@@ -275,3 +275,22 @@ test('统计接口带出调用与费用估算字段', async (t) => {
   assert.equal(stats.estimatedTokens24h, 1000);
   assert.equal(stats.estimatedCost24h, 0);
 });
+
+test('元信息、规则诊断、分析记录与拆分后的 /demo 静态资源均可正常访问', async (t) => {
+  const ctx = await startServer();
+  t.after(() => ctx.close());
+
+  const [demoCss, demoJs, meta, gate, analyses] = await Promise.all([
+    fetch(`${ctx.base}/demo.css`),
+    fetch(`${ctx.base}/demo.js`),
+    fetch(`${ctx.base}/api/meta`, { headers: ctx.admin }).then((r) => r.json()),
+    fetch(`${ctx.base}/api/rules/status`, { headers: ctx.admin }).then((r) => r.json()),
+    fetch(`${ctx.base}/api/analyses`, { headers: ctx.admin }).then((r) => r.json()),
+  ]);
+  assert.equal(demoCss.status, 200);
+  assert.equal(demoJs.status, 200);
+  assert.equal(meta.ok, true);
+  assert.equal(meta.kindLabels['system.usage'], '使用记录');
+  assert.equal(gate.ok, true);
+  assert.equal(analyses.ok, true);
+});

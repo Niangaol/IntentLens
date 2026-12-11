@@ -160,12 +160,14 @@ npm run mock        # 默认 http://127.0.0.1:18990/v1，模型名 mock-intent
                                 ↓
                         意图模型（独立配置槽，批量识别）
                                 ↓
-                        校验证据 → 置信度校准 → 指纹去重 → candidates
+                        校验证据 → 置信度校准（含反馈校准）→ 指纹去重 → candidates
                                 ↓
-                        调试面板 / GET /api/candidates
+                        SSE /api/stream 实时推送 → 调试面板 / GET /api/candidates
+                                ↓
+                        用户反馈（有用/没用）→ 回流提示词参考与置信度校准
 ```
 
-设计上三道闸门控制成本：**没有规则触发不调模型**；一次调用只看一个窗口；同一指纹 6 小时内只合并、不重复调用。
+设计上三道闸门控制成本：**没有规则触发不调模型**；一次调用只看一个窗口；同一指纹 6 小时内只合并、不重复调用。同时记录模型实报 `usage` token 与反馈有用率，让成本与识别质量都可观测、可校准。
 
 ## 接「顺手」：不用改顺手一行代码
 
@@ -293,10 +295,21 @@ engine.baseline、engine.warning
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/health` | 版本、库存量、模型与适配器状态（免鉴权） |
+| GET | `/api/meta` | 事件类型/领域中文标签、默认意图表等元信息 |
+| GET | `/api/stream` | SSE 实时事件流（`events:ingested` / `analysis:done` / `candidate:updated` 等） |
 | POST | `/api/events` | 推事件（`ingestToken` 或 `adminToken`） |
 | GET | `/api/events` | 查事件，支持 `since/until/app/source/kind/domain/q/limit/offset/order` |
-| GET | `/api/events/:id` | 单条事件 |
-| GET | `/api/windows` | 分析窗口列表 |
+| GET | `/api/events/:id` | 单条事件（传 `?redact=1` 可同时看脱敏后视图） |
+| GET | `/api/windows` | 分析窗口列表（附带最近一次分析摘要、token 与丢弃原因） |
+| GET | `/api/analyses` | 模型分析记录列表（含原始输出与 `dropped` 明细） |
+| GET | `/api/rules/status` | 规则闸门实时诊断（待分析事件、冷却剩余、配额与命中状态） |
+| GET | `/api/insights` | 行为洞察（24 小时节律、领域占比、高频链路与反馈校准系数） |
+| GET | `/api/export` | 导出脱敏数据集（`format=json\|jsonl&days=7&redact=1`） |
+| GET | `/api/deliveries` | Webhook 投递审计日志 |
+| POST | `/api/webhooks/:id/test` | 测试指定 Webhook 连通性与签名 |
+| GET | `/api/eval/scenarios` | 12 套标准评测场景 |
+| GET | `/api/eval/runs` | 历史评测记录列表 |
+| POST | `/api/eval/run` | 运行评测（`{mode:"mock"\|"real"}`） |
 | POST | `/api/analyze` | 手动分析：`{windowId}` 或 `{from,to,app}` |
 | GET | `/api/candidates` | 候选意图，`status=new|accepted|dismissed|all` |
 | POST | `/api/candidates/:id/feedback` | `{verdict:"useful"|"not"|"dismiss"}` |
@@ -317,23 +330,31 @@ engine.baseline、engine.warning
 ## 目录
 
 ```
-src/index.mjs            启动入口（配置、db、server、调度器、适配器）
+src/index.mjs            CLI 入口（参数解析、横幅与信号收尾）
+src/engine.mjs           引擎装配中心（配置、库、事件总线、分析器、调度器、HTTP）
+src/lib/                 共享基础层（meta 标签与版本、time 时区、jsonl 增量读取、bus 事件总线）
 src/config.mjs           配置默认值 / 校验 / 原子写 / 对外脱敏视图
-src/db.mjs               node:sqlite schema 与查询（events/windows/analyses/candidates/kv）
+src/db.mjs               node:sqlite schema、增量迁移与统计查询
 src/events.mjs           事件校验、摘要、采样权重
 src/redact.mjs           发模型前脱敏
-src/rules.mjs            规则预筛、窗口、调度器
-src/prompt.mjs           提示词、JSON 提取、候选校验
+src/rules.mjs            规则预筛、闸门诊断、窗口与实时轻推调度器
+src/prompt.mjs           提示词（含近期反馈参考）、JSON 提取、候选校验
 src/model.mjs            OpenAI 兼容客户端（超时/错误分类/response_format 回退）
-src/analyze.mjs          窗口编排、置信度、指纹去重
+src/analyze.mjs          窗口编排、反馈校准置信度、指纹去重
+src/dispatch.mjs         安全动作分发（Webhook 过滤、HMAC-SHA256 签名与投递审计）
+src/eval.mjs             12 场景意图评测引擎（Top-1 / Recall@3 / 负样本误报率）
+src/insights.mjs         行为洞察（24h 节律、领域分布、操作链路）与脱敏导出
+src/mcp.mjs              零依赖原生 stdio MCP Server（给 AI 助手直接读取意图）
 src/vibetrace.mjs        VibeTrace 的 usage.jsonl 读取与按天汇总
-src/server.mjs           HTTP 路由、鉴权、CORS、静态面板
-src/adapters/            顺手文件适配器、VibeTrace 适配器、JSONL 尾随适配器
-src/panel/               调试面板（原生 HTML/CSS/JS）
-src/demo/                测试前端「顺手 · 试验台」（单文件）
+src/server.mjs           HTTP 路由、鉴权、CORS、SSE 实时流、静态面板
+src/adapters/            顺手、VibeTrace、JSONL 尾随适配器及统一生命周期管理器
+src/panel/               调试面板（事件流/窗口/候选/洞察/评测台/设置）
+src/demo/                测试前端「顺手 · 试验台」（index.html / demo.css / demo.js）
 src/client/              浏览器埋点 SDK
 tools/demo.mjs           合成一天事件 + mock 模型，一条命令看效果
+tools/eval.mjs           12 场景命令行评测工具（npm run eval）
 tools/mock-model.mjs     OpenAI 兼容的模拟意图模型（测试用）
+fixtures/scenarios/      12 套标准评测场景（含负样本）
 fixtures/shunshou/       顺手的样例数据（虚构，可直接拿来试）
 test/                    node:test 用例
 ```
@@ -341,10 +362,29 @@ test/                    node:test 用例
 ## 测试与演示
 
 ```bash
-npm test        # node --test test/
+npm test        # node --test（全部单元测试与端到端测试）
 npm run demo    # 合成 14 条事件 + 本地 mock 模型，打印候选
+npm run eval    # 用 12 套标准场景跑基准评测（加 --real 用真实模型）
 npm run mock    # 起一个 OpenAI 兼容的模拟模型，给 /demo 用
+npm run mcp     # 以 stdio MCP Server 模式启动，接入任意 AI 助手
 ```
+
+## MCP Server 接入（给 AI 助手提供行为上下文）
+
+意图镜内置零依赖 stdio MCP Server（[src/mcp.mjs](src/mcp.mjs)），在 Antigravity / Claude Desktop / Cursor 的 MCP 配置中加入：
+
+```json
+{
+  "mcpServers": {
+    "intent-lens": {
+      "command": "node",
+      "args": ["src/mcp.mjs"]
+    }
+  }
+}
+```
+
+提供 `intentlens_recent_intents`、`intentlens_recent_events`（强制脱敏）、`intentlens_insights`、`intentlens_gate_status`、`intentlens_submit_feedback`、`intentlens_trigger_analysis` 六个工具与 `intentlens://summary/today` 资源。
 
 `npm run demo -- --real` 会用 `config.json` 里的真实模型跑一遍（会消耗一次真实调用）。
 
