@@ -1,0 +1,102 @@
+{
+  "state": {
+    "version": 1,
+    "events": [
+      {
+        "id": "evt-demo-schedule-1",
+        "title": "高数复习",
+        "kind": "event",
+        "location": "图书馆 3 楼",
+        "start": 1795752000000,
+        "end": 1795755600000,
+        "allDay": false,
+        "timeZone": "Asia/Shanghai",
+        "source": "manual",
+        "sourceId": ""
+      },
+      {
+        "id": "evt-demo-schedule-2",
+        "title": "英语课",
+        "kind": "course",
+        "location": "6 教 204",
+        "start": 1795834800000,
+        "end": 1795838400000,
+        "allDay": false,
+        "timeZone": "Asia/Shanghai",
+        "source": "manual",
+        "sourceId": ""
+      }
+    ],
+    "courseRules": [
+      {
+        "id": "course-demo-1",
+        "title": "大学英语",
+        "location": "6 教 204",
+        "semesterStart": "2026-09-07",
+        "weekday": 3,
+        "startTime": "09:50",
+        "endTime": "11:25",
+        "firstWeek": 1,
+        "lastWeek": 16,
+        "parity": "all",
+        "timeZone": "Asia/Shanghai",
+        "exceptions": []
+      }
+    ],
+    "focusSessions": [
+      {
+        "id": "focus-demo-1",
+        "task": "写周报",
+        "minutes": 25,
+        "startedAt": 1795741500000,
+        "status": "completed",
+        "segments": [{ "start": 1795741500000, "end": 1795743000000 }],
+        "owner": "local",
+        "epoch": 1
+      }
+    ],
+    "countdowns": [
+      { "id": "countdown-demo-1", "title": "英语四级报名截止", "kind": "document", "date": "2026-12-20" }
+    ],
+    "trips": [
+      {
+        "id": "trip-demo-1",
+        "title": "上海两日",
+        "startDate": "2026-12-12",
+        "endDate": "2026-12-13",
+        "notes": "",
+        "packingSource": "",
+        "days": [],
+        "packing": [{ "id": "pack-demo-1", "text": "充电器", "checked": false }],
+        "visits": [],
+        "transport": [],
+        "lodging": [],
+        "budget": { "totalCents": 60000, "items": [] },
+        "todos": [],
+        "schedule": { "timeZone": "Asia/Shanghai", "legs": [], "stays": [], "items": [] }
+      }
+    ],
+    "serviceEntries": [
+      {
+        "id": "service-demo-1",
+        "title": "图书馆研讨间预约",
+        "category": "学习",
+        "entryType": "web",
+        "entry": "https://example.edu/library/rooms",
+        "materials": "",
+        "hours": "每日 8:00-22:00",
+        "steps": "校园网登录后预约",
+        "sourceUrl": "https://example.edu/library/rooms",
+        "sourceUpdated": "2026-11-01",
+        "verifiedAt": "2026-11-20",
+        "miniProgramQr": ""
+      }
+    ],
+    "preferences": { "focusMinutes": 25 },
+    "reminderReceipts": []
+  },
+  "revision": 12,
+  "serverId": "demo-server",
+  "entityVersions": {},
+  "receipts": []
+}

@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>意图镜 IntentLens</title>
+  <link rel="stylesheet" href="/panel.css" />
+</head>
+<body>
+  <div id="gate" class="gate" hidden>
+    <form id="gate-form" class="gate-card">
+      <div class="gate-mark">◈</div>
+      <h1>意图镜 <span>IntentLens</span></h1>
+      <p>本地意图识别引擎。输入 <code>config.json</code> 里的 <code>adminToken</code> 开始。</p>
+      <label>
+        <span>Admin Token</span>
+        <input id="gate-token" type="password" autocomplete="off" spellcheck="false" placeholder="粘贴 adminToken" required />
+      </label>
+      <button class="primary" type="submit">进入面板</button>
+      <p id="gate-error" class="gate-error" hidden></p>
+    </form>
+  </div>
+
+  <div id="app" class="app" hidden>
+    <header class="topbar">
+      <div class="brand">
+        <span class="mark">◈</span>
+        <div>
+          <strong>意图镜</strong>
+          <small>IntentLens</small>
+        </div>
+      </div>
+      <div class="pills" id="pills"></div>
+      <div class="top-actions">
+        <button id="refresh" class="ghost" title="立即刷新">刷新</button>
+        <button id="signout" class="ghost" title="清除本机 token">退出</button>
+      </div>
+    </header>
+
+    <section class="stats" id="stats"></section>
+
+    <nav class="tabs" id="tabs">
+      <button data-tab="events" class="active">事件流</button>
+      <button data-tab="windows">窗口</button>
+      <button data-tab="candidates">候选意图</button>
+      <button data-tab="settings">设置</button>
+    </nav>
+
+    <main>
+      <section id="panel-events" class="panel">
+        <div class="toolbar">
+          <input id="event-filter" type="search" placeholder="过滤：类型 / 对象 / 内容…" />
+          <select id="event-source">
+            <option value="">全部来源</option>
+            <option value="ui">ui</option>
+            <option value="data">data</option>
+            <option value="system">system</option>
+            <option value="agent">agent</option>
+            <option value="engine">engine</option>
+          </select>
+          <label class="check"><input id="event-live" type="checkbox" checked /> 自动刷新</label>
+          <span class="toolbar-hint" id="event-count"></span>
+        </div>
+        <div id="event-list" class="event-list"></div>
+      </section>
+
+      <section id="panel-windows" class="panel" hidden>
+        <div class="toolbar">
+          <span class="toolbar-hint">规则预筛出的分析窗口。手动分析会立刻调用一次模型。</span>
+        </div>
+        <div id="window-list" class="window-list"></div>
+      </section>
+
+      <section id="panel-candidates" class="panel" hidden>
+        <div class="toolbar">
+          <label class="check"><input id="candidate-all" type="checkbox" checked /> 显示已处理</label>
+          <span class="toolbar-hint" id="candidate-count"></span>
+        </div>
+        <div id="candidate-list" class="candidate-list"></div>
+      </section>
+
+      <section id="panel-settings" class="panel" hidden>
+        <div class="settings-grid">
+          <form id="settings-form" class="card">
+            <h2>意图模型</h2>
+            <p class="card-hint">与「顺手」的助手模型完全独立，这里换模型不会影响别的应用。</p>
+            <label class="check"><input id="model-enabled" type="checkbox" /> 启用意图识别（关闭后只采集不分析）</label>
+            <label><span>模型地址</span><input id="model-base" placeholder="http://127.0.0.1:11434/v1" /></label>
+            <label><span>模型名称</span><input id="model-name" placeholder="例如 ling-3.0-tiny:32k" /></label>
+            <label><span>API Key</span><input id="model-key" type="password" autocomplete="off" placeholder="留空表示保持已保存的 Key" /></label>
+            <div class="row3">
+              <label><span>温度</span><input id="model-temperature" type="number" step="0.1" min="0" max="2" /></label>
+              <label><span>最大输出 token</span><input id="model-maxtokens" type="number" min="64" max="8192" /></label>
+              <label><span>超时（毫秒）</span><input id="model-timeout" type="number" min="1000" max="300000" /></label>
+            </div>
+            <div class="row-actions">
+              <button class="primary" type="submit">保存设置</button>
+              <button class="ghost" type="button" id="model-test">测试连接</button>
+              <span id="model-status" class="status-text"></span>
+            </div>
+
+            <h2 class="spaced">规则闸门</h2>
+            <div class="row3">
+              <label><span>突发事件数</span><input id="rule-burst" type="number" min="2" max="50" /></label>
+              <label><span>突发窗口（分钟）</span><input id="rule-burst-window" type="number" min="1" max="120" /></label>
+              <label><span>最短间隔（分钟）</span><input id="rule-gap" type="number" min="0" max="240" /></label>
+            </div>
+            <div class="row3">
+              <label><span>每小时上限</span><input id="rule-max-hour" type="number" min="1" max="60" /></label>
+              <label><span>单次最多事件</span><input id="rule-max-events" type="number" min="10" max="200" /></label>
+              <label><span>静默梳理（分钟）</span><input id="rule-quiet" type="number" min="15" max="1440" /></label>
+            </div>
+            <div class="row3">
+              <label><span>每日复盘</span><input id="rule-daily" placeholder="22:00" /></label>
+              <label><span>早间梳理</span><input id="rule-morning" placeholder="08:00" /></label>
+              <label><span>保留天数</span><input id="retention-days" type="number" min="1" max="3650" /></label>
+            </div>
+
+            <h2 class="spaced">隐私</h2>
+            <label class="check"><input id="privacy-redact" type="checkbox" /> 发给模型前脱敏（手机号 / 身份证 / 银行卡 / 邮箱）</label>
+
+            <h2 class="spaced">采集适配器</h2>
+            <label class="check"><input id="adapter-shunshou" type="checkbox" /> 观察「顺手」本地数据目录</label>
+            <label><span>顺手数据目录</span><input id="adapter-dir" /></label>
+            <div class="row3">
+              <label><span>轮询间隔（毫秒）</span><input id="adapter-poll" type="number" min="2000" max="600000" /></label>
+              <label><span>应用标识</span><input id="adapter-app" /></label>
+            </div>
+
+            <h2 class="spaced">意图表（JSON）</h2>
+            <p class="card-hint">每项含 id / label / domain / description / clues；模型只能从这张表里选。</p>
+            <textarea id="taxonomy" spellcheck="false" rows="10"></textarea>
+
+            <div class="row-actions">
+              <button class="primary" type="submit">保存设置</button>
+              <span id="settings-status" class="status-text"></span>
+            </div>
+          </form>
+
+          <aside class="card side">
+            <h2>运行状态</h2>
+            <div id="runtime" class="runtime"></div>
+            <h2 class="spaced">危险操作</h2>
+            <p class="card-hint">清空后事件、窗口、候选与采集基线都会删除，无法恢复。</p>
+            <button id="clear-data" class="danger" type="button">清空全部数据</button>
+            <p id="clear-status" class="status-text"></p>
+          </aside>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/panel.js"></script>
+</body>
+</html>

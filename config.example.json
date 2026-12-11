@@ -1,0 +1,255 @@
+{
+  "version": 1,
+  "port": 18888,
+  "host": "127.0.0.1",
+  "dataDir": "data",
+  "retentionDays": 30,
+  "ingestToken": "首次启动自动生成",
+  "adminToken": "首次启动自动生成",
+  "privacy": {
+    "redactBeforeModel": true,
+    "stripKeys": [
+      "text",
+      "note"
+    ],
+    "patterns": [
+      "phone",
+      "id",
+      "card",
+      "email"
+    ]
+  },
+  "model": {
+    "enabled": true,
+    "baseUrl": "http://127.0.0.1:11434/v1",
+    "model": "ling-3.0-tiny:32k",
+    "apiKey": "",
+    "temperature": 0.2,
+    "maxTokens": 800,
+    "timeoutMs": 180000,
+    "jsonMode": "auto"
+  },
+  "rules": {
+    "burstMinEvents": 6,
+    "burstWindowMinutes": 10,
+    "minGapMinutes": 8,
+    "maxPerHour": 6,
+    "maxEventsPerPrompt": 60,
+    "quietMaxMinutes": 120,
+    "dailyAt": "22:00",
+    "morningAt": "08:00"
+  },
+  "pricing": {
+    "inputPerMillion": 0,
+    "outputPerMillion": 0
+  },
+  "taxonomy": [
+    {
+      "id": "ledger.capture_plan",
+      "label": "想补记账",
+      "domain": "ledger",
+      "description": "反复打开账本、编辑或翻看支出分类，可能在补记一笔支出。",
+      "clues": [
+        "打开账本页",
+        "新增或编辑支出",
+        "查看分类统计"
+      ]
+    },
+    {
+      "id": "ledger.work_log",
+      "label": "想补工时",
+      "domain": "ledger",
+      "description": "刚结束专注或班次，可能在补记这段工时。",
+      "clues": [
+        "专注结束",
+        "打开账本页",
+        "编辑工时记录"
+      ]
+    },
+    {
+      "id": "schedule.create",
+      "label": "想排日程",
+      "domain": "schedule",
+      "description": "在日程页来回找时间、查看空档，可能想新建一个安排。",
+      "clues": [
+        "打开日程页",
+        "切换日期",
+        "查看空档"
+      ]
+    },
+    {
+      "id": "schedule.reschedule",
+      "label": "想改时间",
+      "domain": "schedule",
+      "description": "反复打开同一条日程或拖拽时间，可能在改期。",
+      "clues": [
+        "打开同一条日程",
+        "修改时间",
+        "取消后重建"
+      ]
+    },
+    {
+      "id": "focus.start",
+      "label": "想开始专注",
+      "domain": "focus",
+      "description": "打开专注页、设置时长或反复看倒计时，可能准备开始专注。",
+      "clues": [
+        "进入专注页",
+        "调整时长",
+        "选任务"
+      ]
+    },
+    {
+      "id": "review.week",
+      "label": "想看复盘",
+      "domain": "overview",
+      "description": "连续查看周报、账单汇总或历史记录，可能想复盘。",
+      "clues": [
+        "打开汇总页",
+        "切换周/月",
+        "查看历史"
+      ]
+    },
+    {
+      "id": "trip.plan",
+      "label": "想规划旅记",
+      "domain": "trip",
+      "description": "翻旅记、加城市或打包清单，可能在规划出行。",
+      "clues": [
+        "打开旅记",
+        "添加城市",
+        "编辑打包清单"
+      ]
+    },
+    {
+      "id": "cleanup.tidy",
+      "label": "想整理去重",
+      "domain": "app",
+      "description": "反复删除、修正同一条数据，可能在清理重复记录。",
+      "clues": [
+        "删除记录",
+        "修改同一条",
+        "反复搜索"
+      ]
+    },
+    {
+      "id": "assistant.ask",
+      "label": "想直接问助手",
+      "domain": "assistant",
+      "description": "反复打开助手或输入半句话，可能想让助手代劳。",
+      "clues": [
+        "打开助手",
+        "输入后放弃",
+        "连续搜索"
+      ]
+    },
+    {
+      "id": "social.reply",
+      "label": "想回消息",
+      "domain": "social",
+      "description": "反复打开微信、输入又删，可能在犹豫怎么回。",
+      "clues": [
+        "打开微信",
+        "进聊天",
+        "输入后没发"
+      ]
+    },
+    {
+      "id": "media.relax",
+      "label": "想刷视频放松",
+      "domain": "video",
+      "description": "在抖音或 B 站连续刷多条、点赞，可能只是想放松一下。",
+      "clues": [
+        "连续下一条",
+        "点赞",
+        "刷视频"
+      ]
+    },
+    {
+      "id": "media.collect",
+      "label": "想收藏内容",
+      "domain": "video",
+      "description": "收藏或稍后再看，可能想留着以后再看。",
+      "clues": [
+        "收藏",
+        "稍后再看",
+        "点赞投币"
+      ]
+    },
+    {
+      "id": "work.handle",
+      "label": "想处理工作",
+      "domain": "work",
+      "description": "打卡、审批、工作群消息，可能在处理事务。",
+      "clues": [
+        "打卡",
+        "审批",
+        "工作群"
+      ]
+    },
+    {
+      "id": "device.deep_work",
+      "label": "想深度投入",
+      "domain": "device",
+      "description": "在 IDE、终端或文档里连续停留很久，可能正在写代码或学习。",
+      "clues": [
+        "VS Code / 终端长时间",
+        "AI 编程工具",
+        "文档"
+      ]
+    },
+    {
+      "id": "device.distracted",
+      "label": "有点分心",
+      "domain": "device",
+      "description": "娱乐、视频、游戏类占比高，或在多个应用间频繁切换。",
+      "clues": [
+        "视频/游戏时长高",
+        "频繁切换",
+        "社交软件"
+      ]
+    },
+    {
+      "id": "device.rest",
+      "label": "该休息了",
+      "domain": "device",
+      "description": "连续使用电脑时间过长，或已经是深夜还在用。",
+      "clues": [
+        "单次使用超过 3 小时",
+        "深夜使用",
+        "连续多天高强度"
+      ]
+    },
+    {
+      "id": "idle",
+      "label": "没有明确意图",
+      "domain": "app",
+      "description": "只是随便看看，没有可执行的下一个动作。",
+      "clues": [
+        "零散浏览",
+        "无连续操作"
+      ]
+    }
+  ],
+  "adapters": {
+    "shunshouFiles": {
+      "enabled": false,
+      "dir": "",
+      "pollMs": 15000,
+      "app": "shunshou"
+    },
+    "jsonlWatch": {
+      "enabled": false,
+      "pollMs": 10000,
+      "sources": []
+    },
+    "vibetrace": {
+      "enabled": false,
+      "dir": "",
+      "pollMs": 60000,
+      "app": "vibetrace",
+      "backfillDays": 7,
+      "minTotalSeconds": 30
+    }
+  }
+}

@@ -1,0 +1,26 @@
+[
+  {
+    "id": "sample-demo-1",
+    "packageName": "com.eg.android.AlipayGphone",
+    "title": "支付宝",
+    "text": "付款成功 ¥18.50",
+    "at": 1795749300000,
+    "amountCents": 1850,
+    "direction": "EXPENSE",
+    "merchant": "食堂",
+    "source": "NOTIFICATION",
+    "note": ""
+  },
+  {
+    "id": "sample-demo-2",
+    "packageName": "com.tencent.mm",
+    "title": "微信支付",
+    "text": "微信支付凭证 ￥6.00",
+    "at": 1795752900000,
+    "amountCents": 600,
+    "direction": "EXPENSE",
+    "merchant": "奶茶店",
+    "source": "ACCESSIBILITY",
+    "note": ""
+  }
+]

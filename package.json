@@ -1,0 +1,34 @@
+{
+  "name": "intent-lens",
+  "version": "0.1.0",
+  "type": "module",
+  "license": "MIT",
+  "author": "Niangaol",
+  "description": "意图镜 IntentLens —— 记录用户操作与数据变化、用可配置模型识别意图的本地引擎",
+  "keywords": [
+    "intent-recognition",
+    "llm",
+    "local-first",
+    "sqlite",
+    "nodejs",
+    "zero-dependency"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Niangaol/IntentLens.git"
+  },
+  "homepage": "https://github.com/Niangaol/IntentLens#readme",
+  "bugs": {
+    "url": "https://github.com/Niangaol/IntentLens/issues"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node src/index.mjs",
+    "test": "node --test",
+    "test:watch": "node --test --watch",
+    "demo": "node tools/demo.mjs",
+    "mock": "node tools/mock-model.mjs"
+  }
+}

@@ -1,0 +1,22 @@
+[
+  {
+    "at": "2026-11-28T06:40:00.000Z",
+    "actor": "内置助手",
+    "actorKind": "session",
+    "tool": "ledger_add_expense",
+    "summary": "{\"title\":\"午饭\",\"amountYuan\":18.5,\"category\":\"吃饭\"}",
+    "ok": true,
+    "error": null,
+    "revision": 11
+  },
+  {
+    "at": "2026-11-28T07:05:00.000Z",
+    "actor": "内置助手",
+    "actorKind": "session",
+    "tool": "focus_start",
+    "summary": "{\"task\":\"写周报\",\"minutes\":25}",
+    "ok": true,
+    "error": null,
+    "revision": 12
+  }
+]

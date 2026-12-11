@@ -1,0 +1,40 @@
+{
+  "ledger": {
+    "version": 1,
+    "records": [
+      {
+        "id": "record-demo-expense-1",
+        "type": "expense",
+        "date": "2026-11-28",
+        "title": "食堂午饭",
+        "amountCents": 1850,
+        "category": "吃饭",
+        "source": "manual"
+      },
+      {
+        "id": "record-demo-work-1",
+        "type": "work",
+        "date": "2026-11-28",
+        "title": "助教值班",
+        "amountCents": 10000,
+        "workplaceId": "workplace-demo-1",
+        "startTime": "14:00",
+        "endTime": "16:00",
+        "durationMinutes": 120,
+        "hourlyRateCents": 5000,
+        "source": "manual"
+      }
+    ],
+    "workplaces": [
+      {
+        "id": "workplace-demo-1",
+        "name": "计算机学院助教",
+        "hourlyRateCents": 5000,
+        "description": "周三下午答疑",
+        "source": "manual"
+      }
+    ],
+    "settings": { "hourlyRateCents": 5000 }
+  },
+  "updatedAt": "2026-11-28T08:30:00.000Z"
+}
