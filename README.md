@@ -415,4 +415,4 @@ npm run mcp     # 以 stdio MCP Server 模式启动，接入任意 AI 助手
 
 ## 许可证
 
-MIT License，详见 [LICENSE](LICENSE)。
+MITNC-1.0（MIT + NO CLAUDE License），详见 [LICENSE](LICENSE)。

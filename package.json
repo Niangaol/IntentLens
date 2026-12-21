@@ -2,7 +2,7 @@
   "name": "intent-lens",
   "version": "0.1.0",
   "type": "module",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "author": "Niangaol",
   "description": "意图镜 IntentLens —— 记录用户操作与数据变化、用可配置模型识别意图的本地引擎",
   "keywords": [
